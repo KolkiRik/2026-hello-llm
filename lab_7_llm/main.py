@@ -14,7 +14,7 @@ import pandas as pd
 import torch
 from datasets import load_dataset
 from pandas import DataFrame
-from torch.utils.data import Dataset
+from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from core_utils.llm.llm_pipeline import AbstractLLMPipeline
@@ -169,8 +169,10 @@ class LLMPipeline(AbstractLLMPipeline):
         self._max_length = max_length
         self._batch_size = batch_size
         self._device = device
-        self._tokenizer = AutoTokenizer.from_pretrained(self._model_name, padding_side='left')
-        self._model = AutoModelForCausalLM.from_pretrained(self._model_name, torch_dtype=torch.float32)
+        self._tokenizer = AutoTokenizer.from_pretrained(self._model_name, padding_side="left")
+        self._model = AutoModelForCausalLM.from_pretrained(
+            self._model_name, torch_dtype=torch.float32
+        )
 
     @report_time
     def infer_sample(self, sample: tuple[str, ...]) -> str | None:
@@ -184,6 +186,17 @@ class LLMPipeline(AbstractLLMPipeline):
             str | None: A prediction
         """
 
+        if self._model is None:
+            return None
+
+        question = sample[0]
+        tokens = self._tokenizer(question, return_tensors="pt")
+        output = self._model.generate(**tokens, max_length=self._max_length)
+        input_len = tokens["input_ids"].shape[1]
+        generated = output[0][input_len:]
+        result = self._tokenizer.decode(generated, skip_special_tokens=True)
+        return result[1:] if result.startswith("\n") else result
+
     @report_time
     def infer_dataset(self) -> pd.DataFrame:
         """
@@ -192,6 +205,14 @@ class LLMPipeline(AbstractLLMPipeline):
         Returns:
             pd.DataFrame: Data with predictions
         """
+
+        DLoader = DataLoader(self._dataset, batch_size=self._batch_size, collate_fn=lambda x: x)
+        all_predictions = []
+        for batch in DLoader:
+            decoded_batch = self._infer_batch(batch)
+            all_predictions.extend(decoded_batch)
+        targets = self._dataset.data["target"]
+        return pd.DataFrame({"target": targets, "predictions": all_predictions})
 
     @torch.no_grad()
     def _infer_batch(self, sample_batch: Sequence[tuple[str, ...]]) -> list[str]:
@@ -204,6 +225,14 @@ class LLMPipeline(AbstractLLMPipeline):
         Returns:
             list[str]: Model predictions as strings
         """
+
+        questions = [sample[0] for sample in sample_batch]
+        tokens_list = self._tokenizer(questions, return_tensors="pt", padding=True, truncation=True)
+        outputs = self._model.generate(**tokens_list, max_length=self._max_length)
+        input_len = tokens_list["input_ids"].shape[1]
+        generated = outputs[:, input_len:]
+        decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
+        return [text[1:] if text.startswith("\n") else text for text in decoded]
 
 
 class TaskEvaluator(AbstractTaskEvaluator):

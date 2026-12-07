@@ -39,7 +39,14 @@ def main() -> None:
         device=DEVICE,
     )
 
-    # assert result is not None, "Demo does not work correctly"
+    sample = dataset[0]
+    prediction = pipeline.infer_sample(sample)
+    print(f"Question: {sample[0]}")
+    print(f"Prediction: {prediction}")
+
+    result = pipeline.infer_dataset()
+    print(result.head())
+    assert result is not None, "Demo does not work correctly"
 
 
 if __name__ == "__main__":
