@@ -9,7 +9,6 @@ from pathlib import Path
 # pylint: disable=too-few-public-methods, undefined-variable, too-many-arguments, super-init-not-called
 from typing import Iterable, Sequence
 
-import numpy as np
 import pandas as pd
 import torch
 from datasets import load_dataset
@@ -195,7 +194,7 @@ class LLMPipeline(AbstractLLMPipeline):
         input_len = tokens["input_ids"].shape[1]
         generated = output[0][input_len:]
         result = self._tokenizer.decode(generated, skip_special_tokens=True)
-        return result[1:] if result.startswith("\n") else result
+        return str(result[1:] if result.startswith("\n") else result)
 
     @report_time
     def infer_dataset(self) -> pd.DataFrame:
@@ -206,9 +205,9 @@ class LLMPipeline(AbstractLLMPipeline):
             pd.DataFrame: Data with predictions
         """
 
-        DLoader = DataLoader(self._dataset, batch_size=self._batch_size, collate_fn=lambda x: x)
+        dataloader = DataLoader(self._dataset, batch_size=self._batch_size, collate_fn=lambda x: x)
         all_predictions = []
-        for batch in DLoader:
+        for batch in dataloader:
             decoded_batch = self._infer_batch(batch)
             all_predictions.extend(decoded_batch)
         targets = self._dataset.data["target"]
