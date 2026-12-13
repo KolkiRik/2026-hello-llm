@@ -131,7 +131,7 @@ class TaskDataset(Dataset):
             tuple[str, ...]: The item to be received
         """
 
-        return tuple(self._data.iloc[index][["question", "target"]])
+        return tuple([self._data.iloc[index][ColumnNames.QUESTION.value]])
 
     @property
     def data(self) -> DataFrame:
@@ -163,15 +163,11 @@ class LLMPipeline(AbstractLLMPipeline):
             batch_size (int): The size of the batch inside DataLoader
             device (str): The device for inference
         """
-        self._model_name = model_name
-        self._dataset = dataset
-        self._max_length = max_length
-        self._batch_size = batch_size
-        self._device = device
+        super().__init__(model_name, dataset, max_length, batch_size, device)
         self._tokenizer = AutoTokenizer.from_pretrained(self._model_name, padding_side="left")
         self._model = AutoModelForCausalLM.from_pretrained(
             self._model_name, torch_dtype=torch.float32
-        )
+        ).to(self._device)
 
     @report_time
     def infer_sample(self, sample: tuple[str, ...]) -> str | None:
@@ -188,13 +184,8 @@ class LLMPipeline(AbstractLLMPipeline):
         if self._model is None:
             return None
 
-        question = sample[0]
-        tokens = self._tokenizer(question, return_tensors="pt")
-        output = self._model.generate(**tokens, max_length=self._max_length)
-        input_len = tokens["input_ids"].shape[1]
-        generated = output[0][input_len:]
-        result = self._tokenizer.decode(generated, skip_special_tokens=True)
-        return str(result[1:] if result.startswith("\n") else result)
+        results = self._infer_batch([sample])
+        return results[0] if results else None
 
     @report_time
     def infer_dataset(self) -> pd.DataFrame:
@@ -210,8 +201,10 @@ class LLMPipeline(AbstractLLMPipeline):
         for batch in dataloader:
             decoded_batch = self._infer_batch(batch)
             all_predictions.extend(decoded_batch)
-        targets = self._dataset.data["target"]
-        return pd.DataFrame({"target": targets, "predictions": all_predictions})
+        targets = self._dataset.data[ColumnNames.TARGET.value]
+        return pd.DataFrame(
+            {ColumnNames.TARGET.value: targets, ColumnNames.PREDICTION.value: all_predictions}
+        )
 
     @torch.no_grad()
     def _infer_batch(self, sample_batch: Sequence[tuple[str, ...]]) -> list[str]:
@@ -226,7 +219,13 @@ class LLMPipeline(AbstractLLMPipeline):
         """
 
         questions = [sample[0] for sample in sample_batch]
-        tokens_list = self._tokenizer(questions, return_tensors="pt", padding=True, truncation=True)
+        tokens_list = self._tokenizer(
+            questions,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=self._max_length,
+        ).to(self._device)
         outputs = self._model.generate(**tokens_list, max_length=self._max_length)
         input_len = tokens_list["input_ids"].shape[1]
         generated = outputs[:, input_len:]
