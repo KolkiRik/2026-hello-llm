@@ -14,7 +14,13 @@ from admin_utils.constants import (
 )
 from core_utils.llm.time_decorator import report_time
 from core_utils.project.lab_settings import LabSettings
-from lab_7_llm.main import LLMPipeline, RawDataImporter, RawDataPreprocessor, TaskDataset
+from lab_7_llm.main import (
+    LLMPipeline,
+    RawDataImporter,
+    RawDataPreprocessor,
+    TaskDataset,
+    TaskEvaluator,
+)
 
 
 @report_time
@@ -53,6 +59,15 @@ def main() -> None:
 
     result = pipeline.infer_dataset()
     print(result.head())
+
+    result_csv_path = current_path / "dist" / "predictions.csv"
+    result_csv_path.parent.mkdir(exist_ok=True, parents=True)
+    result.to_csv(result_csv_path, index=False)
+
+    evaluator = TaskEvaluator(result_csv_path, settings.parameters.metrics)
+    metrics = evaluator.run()
+    print(metrics)
+
     assert result is not None, "Demo does not work correctly"
 
 

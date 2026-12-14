@@ -9,6 +9,7 @@ from pathlib import Path
 # pylint: disable=too-few-public-methods, undefined-variable, too-many-arguments, super-init-not-called
 from typing import Iterable, Sequence
 
+import evaluate
 import pandas as pd
 import torch
 from datasets import load_dataset
@@ -230,7 +231,7 @@ class LLMPipeline(AbstractLLMPipeline):
         input_len = tokens_list["input_ids"].shape[1]
         generated = outputs[:, input_len:]
         decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
-        return [text[1:] if text.startswith("\n") else text for text in decoded]
+        return [text.strip() for text in decoded]
 
 
 class TaskEvaluator(AbstractTaskEvaluator):
@@ -247,6 +248,8 @@ class TaskEvaluator(AbstractTaskEvaluator):
             metrics (Iterable[Metrics]): List of metrics to check
         """
 
+        super().__init__(data_path, metrics)
+
     def run(self) -> dict:
         """
         Evaluate the predictions against the references using the specified metric.
@@ -254,3 +257,27 @@ class TaskEvaluator(AbstractTaskEvaluator):
         Returns:
             dict: A dictionary containing information about the calculated metric
         """
+        predictions_df = pd.read_csv(self._data_path)
+
+        results = {}
+
+        predictions_list = predictions_df[ColumnNames.PREDICTION.value].tolist()
+        references_list = predictions_df[ColumnNames.TARGET.value].tolist()
+
+        for metric in self._metrics:
+            if metric.value == "rouge":
+                loaded_metric = evaluate.load("rouge", seed=77)
+                result = loaded_metric.compute(
+                    predictions=predictions_list,
+                    references=references_list,
+                    rouge_types=["rougeL"],
+                )
+                results[metric.value] = float(result["rougeL"])
+            else:
+                loaded_metric = evaluate.load(metric.value)
+                result = loaded_metric.compute(
+                    predictions=predictions_list,
+                    references=references_list,
+                )
+                results[metric.value] = float(result[metric.value])
+        return results
