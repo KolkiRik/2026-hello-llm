@@ -57,16 +57,16 @@ def main() -> None:
     print(f"Question: {sample[0]}")
     print(f"Prediction: {prediction}")
 
-    result = pipeline.infer_dataset()
-    print(result.head())
+    infered_dataset = pipeline.infer_dataset()
+    print(infered_dataset.head())
 
     result_csv_path = current_path / "dist" / "predictions.csv"
     result_csv_path.parent.mkdir(exist_ok=True, parents=True)
-    result.to_csv(result_csv_path, index=False)
+    infered_dataset.to_csv(result_csv_path, index=False)
 
     evaluator = TaskEvaluator(result_csv_path, settings.parameters.metrics)
-    metrics = evaluator.run()
-    print(metrics)
+    result = evaluator.run()
+    print(result)
 
     assert result is not None, "Demo does not work correctly"
 

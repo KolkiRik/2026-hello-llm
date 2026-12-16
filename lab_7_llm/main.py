@@ -17,6 +17,8 @@ from pandas import DataFrame
 from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from admin_utils.constants import GLOBAL_SEED
+
 from core_utils.llm.llm_pipeline import AbstractLLMPipeline
 from core_utils.llm.metrics import Metrics
 from core_utils.llm.raw_data_importer import AbstractRawDataImporter
@@ -84,7 +86,7 @@ class RawDataPreprocessor(AbstractRawDataPreprocessor):
         """
         Apply preprocessing transformations to the raw dataset.
         """
-        data = self._raw_data[self._raw_data["category"] == "open_qa"]
+        data = self._raw_data[self._raw_data["category"] == "open_qa"].reset_index(drop=True)
         data = data.drop(columns=["context", "category", "__index_level_0__"])
         data = data.rename(
             columns={
@@ -197,7 +199,7 @@ class LLMPipeline(AbstractLLMPipeline):
             pd.DataFrame: Data with predictions
         """
 
-        dataloader = DataLoader(self._dataset, batch_size=self._batch_size, collate_fn=lambda x: x)
+        dataloader = DataLoader(self._dataset, batch_size=self._batch_size)
         all_predictions = []
         for batch in dataloader:
             decoded_batch = self._infer_batch(batch)
@@ -219,7 +221,7 @@ class LLMPipeline(AbstractLLMPipeline):
             list[str]: Model predictions as strings
         """
 
-        questions = [sample[0] for sample in sample_batch]
+        questions = list(sample_batch[0])
         tokens_list = self._tokenizer(
             questions,
             return_tensors="pt",
@@ -231,7 +233,7 @@ class LLMPipeline(AbstractLLMPipeline):
         input_len = tokens_list["input_ids"].shape[1]
         generated = outputs[:, input_len:]
         decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
-        return [text.strip() for text in decoded]
+        return [text[1:] if text.startswith("\n") else text for text in decoded]
 
 
 class TaskEvaluator(AbstractTaskEvaluator):
@@ -239,17 +241,17 @@ class TaskEvaluator(AbstractTaskEvaluator):
     A class that compares prediction quality using the specified metric.
     """
 
-    def __init__(self, data_path: Path, metrics: Iterable[Metrics]) -> None:
-        """
-        Initialize an instance of Evaluator.
+    # def __init__(self, data_path: Path, metrics: Iterable[Metrics]) -> None:
+    #     """
+    #     Initialize an instance of Evaluator.
 
-        Args:
-            data_path (pathlib.Path): Path to predictions
-            metrics (Iterable[Metrics]): List of metrics to check
-        """
+    #     Args:
+    #         data_path (pathlib.Path): Path to predictions
+    #         metrics (Iterable[Metrics]): List of metrics to check
+    #     """
 
-        self._data_path = data_path
-        self._metrics = metrics
+    #     self._data_path = data_path
+    #     self._metrics = metrics
 
     def run(self) -> dict:
         """
@@ -266,8 +268,8 @@ class TaskEvaluator(AbstractTaskEvaluator):
         references_list = predictions_df[ColumnNames.TARGET.value].tolist()
 
         for metric in self._metrics:
-            if metric.value == "rouge":
-                loaded_metric = evaluate.load("rouge", seed=77)
+            if metric is Metrics.ROUGE:
+                loaded_metric = evaluate.load(metric.value, seed=GLOBAL_SEED)
                 result = loaded_metric.compute(
                     predictions=predictions_list,
                     references=references_list,
