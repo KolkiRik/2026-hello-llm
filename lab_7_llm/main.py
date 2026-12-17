@@ -18,7 +18,6 @@ from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from admin_utils.constants import GLOBAL_SEED
-
 from core_utils.llm.llm_pipeline import AbstractLLMPipeline
 from core_utils.llm.metrics import Metrics
 from core_utils.llm.raw_data_importer import AbstractRawDataImporter
@@ -187,7 +186,7 @@ class LLMPipeline(AbstractLLMPipeline):
         if self._model is None:
             return None
 
-        results = self._infer_batch([sample])
+        results = self._infer_batch((sample,))
         return results[0] if results else None
 
     @report_time
@@ -230,10 +229,8 @@ class LLMPipeline(AbstractLLMPipeline):
             max_length=self._max_length,
         ).to(self._device)
         outputs = self._model.generate(**tokens_list, max_length=self._max_length)
-        input_len = tokens_list["input_ids"].shape[1]
-        generated = outputs[:, input_len:]
-        decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
-        return [text[1:] if text.startswith("\n") else text for text in decoded]
+        decoded = self._tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        return [text[len(prompt) + 1 :] for text, prompt in zip(decoded, questions)]
 
 
 class TaskEvaluator(AbstractTaskEvaluator):
@@ -241,17 +238,17 @@ class TaskEvaluator(AbstractTaskEvaluator):
     A class that compares prediction quality using the specified metric.
     """
 
-    # def __init__(self, data_path: Path, metrics: Iterable[Metrics]) -> None:
-    #     """
-    #     Initialize an instance of Evaluator.
+    def __init__(self, data_path: Path, metrics: Iterable[Metrics]) -> None:
+        """
+        Initialize an instance of Evaluator.
 
-    #     Args:
-    #         data_path (pathlib.Path): Path to predictions
-    #         metrics (Iterable[Metrics]): List of metrics to check
-    #     """
+        Args:
+            data_path (pathlib.Path): Path to predictions
+            metrics (Iterable[Metrics]): List of metrics to check
+        """
 
-    #     self._data_path = data_path
-    #     self._metrics = metrics
+        self._data_path = data_path
+        self._metrics = metrics
 
     def run(self) -> dict:
         """
@@ -260,7 +257,7 @@ class TaskEvaluator(AbstractTaskEvaluator):
         Returns:
             dict: A dictionary containing information about the calculated metric
         """
-        predictions_df = pd.read_csv(self._data_path)
+        predictions_df = pd.read_csv(self._data_path, encoding="utf-8")
 
         results = {}
 

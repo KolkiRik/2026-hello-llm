@@ -62,7 +62,7 @@ def main() -> None:
 
     result_csv_path = current_path / "dist" / "predictions.csv"
     result_csv_path.parent.mkdir(exist_ok=True, parents=True)
-    infered_dataset.to_csv(result_csv_path, index=False)
+    infered_dataset.to_csv(result_csv_path, index=False, encoding="utf-8")
 
     evaluator = TaskEvaluator(result_csv_path, settings.parameters.metrics)
     result = evaluator.run()
